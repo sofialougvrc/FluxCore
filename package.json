@@ -1,0 +1,16 @@
+{
+  "name": "fluxcore",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Native C++ streaming analytics core with a WASM-ready browser dashboard.",
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  },
+  "scripts": {
+    "build:web": "node tools/build_web.mjs",
+    "check:js": "node --check web/app.js",
+    "serve:web": "python3 -m http.server 4173 -d web",
+    "serve:dev": "node server/dev-server.mjs",
+    "typecheck": "tsc --project web/tsconfig.json --noEmit"
+  }
+}

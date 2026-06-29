@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FluxCore</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="view-switch" aria-label="Workspace view">
+      <button id="view-dashboard" class="view-tab is-active" type="button">Dashboard</button>
+      <button id="view-benchmarks" class="view-tab" type="button">Benchmarks</button>
+    </section>
+
+    <div id="dashboard-view" class="view-page is-active">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">C++ core · WASM-ready bridge · TypeScript dashboard</p>
+        <h1>FluxCore</h1>
+        <p class="lede">
+          A real-time tick analytics workspace with a lock-free ingestion core, sliding-window estimators,
+          and a browser dashboard that runs against the compiled C++ core through a WebAssembly bridge.
+        </p>
+      </div>
+      <div class="hero-card">
+        <div class="hero-stat"><span>Backend</span><strong id="backend-label">booting</strong></div>
+        <div class="hero-stat"><span>Queue policy</span><strong>SPSC lock-free</strong></div>
+        <div class="hero-stat"><span>Hot path</span><strong>preallocated</strong></div>
+      </div>
+    </section>
+
+    <section class="toolbar">
+      <button id="toggle-stream">Start stream</button>
+      <button id="burst-button">Inject burst</button>
+      <button id="export-run">Export session</button>
+      <button id="reset-session">Reset session</button>
+      <label>Source
+        <select id="source-mode">
+          <option value="synthetic">Synthetic</option>
+          <option value="csv">CSV replay</option>
+          <option value="server">Server stream</option>
+        </select>
+      </label>
+      <label class="file-label">CSV input <input id="csv-file" type="file" accept=".csv,text/csv"></label>
+      <label>Ticks / frame <input id="ticks-per-frame" type="range" min="16" max="1024" value="128"></label>
+      <label>EMA alpha <input id="ema-alpha" type="range" min="1" max="40" value="8"></label>
+      <span id="replay-progress" class="pill subtle">synthetic generator live</span>
+      <span id="status-pill" class="pill">idle</span>
+    </section>
+
+    <section class="toolbar secondary">
+      <span class="toolbar-note" id="source-hint">Synthetic mode uses a local random-walk generator to stress the engine.</span>
+    </section>
+
+    <section class="metrics-grid">
+      <article class="metric-card"><span>Last price</span><strong id="last-price">0.00</strong></article>
+      <article class="metric-card"><span>EMA</span><strong id="ema-value">0.00</strong></article>
+      <article class="metric-card"><span>Rolling VWAP</span><strong id="vwap-value">0.00</strong></article>
+      <article class="metric-card"><span>Yang-Zhang vol</span><strong id="yz-value">0.0000</strong></article>
+      <article class="metric-card"><span>Rolling sigma</span><strong id="sigma-value">0.0000</strong></article>
+      <article class="metric-card"><span>Flow imbalance</span><strong id="imbalance-value">0.000</strong></article>
+      <article class="metric-card"><span>Best bid</span><strong id="bid-value">0.00</strong></article>
+      <article class="metric-card"><span>Best ask</span><strong id="ask-value">0.00</strong></article>
+      <article class="metric-card"><span>Spread (bps)</span><strong id="spread-value">0.00</strong></article>
+      <article class="metric-card"><span>Microprice</span><strong id="microprice-value">0.00</strong></article>
+      <article class="metric-card"><span>Ticks processed</span><strong id="tick-count">0</strong></article>
+      <article class="metric-card"><span>Dropped</span><strong id="drop-count">0</strong></article>
+      <article class="metric-card"><span>Tick window</span><strong id="tick-window">0</strong></article>
+      <article class="metric-card"><span>Bar window</span><strong id="bar-window">0</strong></article>
+      <article class="metric-card"><span>Queue util</span><strong id="queue-util-value">0%</strong></article>
+      <article class="metric-card"><span>Queue depth</span><strong id="queue-depth-value">0</strong></article>
+      <article class="metric-card"><span>Max queue depth</span><strong id="max-queue-depth-value">0</strong></article>
+      <article class="metric-card"><span>Last drain size</span><strong id="last-drain-value">0</strong></article>
+      <article class="metric-card metric-card-wide"><span>Last trade side</span><strong id="trade-side-value">neutral</strong></article>
+    </section>
+
+    <section class="grid">
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Price stream</h2>
+          <span id="simd-label" class="pill subtle">SIMD unknown</span>
+        </div>
+        <canvas id="price-canvas" width="960" height="320"></canvas>
+      </article>
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Analytics tape</h2>
+          <span class="pill subtle">live snapshots</span>
+        </div>
+        <div id="snapshot-log" class="log"></div>
+      </article>
+    </section>
+
+    <section class="grid">
+      <article class="panel">
+        <div class="panel-head">
+          <h2>What is live now</h2>
+        </div>
+        <ul class="notes">
+          <li>C++ engine architecture is implemented in this project and compiled natively on this machine.</li>
+          <li>The dashboard can now ingest synthetic ticks, replay uploaded CSV feeds, or subscribe to a local SSE tick stream.</li>
+          <li>The WebAssembly bridge exposes the same queue, ingestion, drain, and snapshot contract that the native C++ runtime uses.</li>
+          <li>The benchmark view tracks queue round-trip latency, sustained throughput, and burst pressure while the stream is live.</li>
+        </ul>
+      </article>
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Session intelligence</h2>
+        </div>
+        <p id="session-summary" class="summary">
+          Processed 0 ticks so far. Once the stream starts, this panel will summarize throughput, flow, and current market regime.
+        </p>
+      </article>
+    </section>
+
+    <section class="grid">
+      <article class="panel">
+        <div class="panel-head">
+          <h2>WASM and server handoff</h2>
+        </div>
+        <pre class="code-block">em++ cpp/src/engine.cpp cpp/src/wasm_exports.cpp \
+  -std=c++20 -O3 -s WASM=1 -s MODULARIZE=1 \
+  -s EXPORTED_FUNCTIONS=_engine_create,_engine_destroy,_engine_ingest,_engine_drain,_engine_set_ema_alpha,_engine_tick_count,_engine_dropped_ticks,_engine_last_price,_engine_ema,_engine_rolling_vwap,_engine_rolling_price_sigma,_engine_signed_volume_imbalance,_engine_yang_zhang_volatility,_engine_last_bid,_engine_last_ask,_engine_spread_bps,_engine_microprice,_engine_queue_utilization,_engine_active_tick_window,_engine_active_bar_window,_engine_current_queue_depth,_engine_max_queue_depth_seen,_engine_last_drain_size,_engine_last_trade_side,_engine_simd_backend \
+  -o web/engine_wasm.js</pre>
+      </article>
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Build spine</h2>
+        </div>
+        <ul class="notes">
+          <li>`build_native.sh` now compiles both the demo and a native invariant test binary.</li>
+          <li>`CMakeLists.txt` is included so the project can move into a cleaner cross-platform build workflow.</li>
+          <li>The dashboard stores its session state in localStorage and can export a full run snapshot as JSON for later analysis.</li>
+        </ul>
+      </article>
+    </section>
+    </div>
+
+    <div id="benchmarks-view" class="view-page">
+      <section class="hero benchmark-hero">
+        <div>
+          <p class="eyebrow">Runtime instrumentation</p>
+          <h1>Benchmark View</h1>
+          <p class="lede">
+            Watch queue latency, throughput, and burst pressure in real time while the engine is running.
+          </p>
+        </div>
+        <div class="hero-card">
+          <div class="hero-stat"><span>Bridge</span><strong id="benchmark-bridge">pending</strong></div>
+          <div class="hero-stat"><span>Latency sample</span><strong id="latency-sample-count">0</strong></div>
+          <div class="hero-stat"><span>Burst depth</span><strong id="benchmark-burst-depth">0</strong></div>
+        </div>
+      </section>
+
+      <section class="metrics-grid benchmark-grid">
+        <article class="metric-card"><span>Queue RTT avg (ns)</span><strong id="bench-latency-avg">0</strong></article>
+        <article class="metric-card"><span>Queue RTT p95 (ns)</span><strong id="bench-latency-p95">0</strong></article>
+        <article class="metric-card"><span>Throughput (ticks/s)</span><strong id="bench-throughput">0</strong></article>
+        <article class="metric-card"><span>Queue util</span><strong id="bench-queue-util">0%</strong></article>
+        <article class="metric-card"><span>Queue util peak</span><strong id="bench-queue-peak">0%</strong></article>
+        <article class="metric-card"><span>Last drain</span><strong id="bench-last-drain">0</strong></article>
+        <article class="metric-card"><span>Current depth</span><strong id="bench-current-depth">0</strong></article>
+        <article class="metric-card"><span>Max depth seen</span><strong id="bench-max-depth">0</strong></article>
+        <article class="metric-card metric-card-wide"><span>Queue status</span><strong id="bench-status">Waiting for stream activity</strong></article>
+      </section>
+
+      <section class="grid">
+        <article class="panel">
+          <div class="panel-head">
+            <h2>Latency trend</h2>
+            <span class="pill subtle">sampled round-trip</span>
+          </div>
+          <canvas id="benchmark-canvas" width="960" height="280"></canvas>
+        </article>
+        <article class="panel">
+          <div class="panel-head">
+            <h2>Burst notes</h2>
+            <span class="pill subtle">live diagnostics</span>
+          </div>
+          <div id="benchmark-log" class="log"></div>
+        </article>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
