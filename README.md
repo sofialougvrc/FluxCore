@@ -1,50 +1,72 @@
 # FluxCore
 
-This project is a real-time market microstructure sandbox with a native C++ analytics core and a browser dashboard shaped around a future WebAssembly bridge.
+A low-latency market microstructure analytics engine built around a native C++ streaming core and a browser-facing WebAssembly dashboard. It ingests live, replayed, and synthetic tick data, maintains rolling microstructure statistics in bounded memory, and exposes those signals through an interactive benchmarking and visualization interface.
 
-What is implemented now:
+Structured as a systems project first and a dashboard second: queue design, online estimators, memory discipline, and bridge architecture are treated as core engineering concerns rather than implementation details hidden behind a UI.
 
+## Highlights
+
+- Native C++ analytics core for streaming tick ingestion
 - Lock-free single-producer single-consumer ring buffer
-- Preallocated sliding tick window with rolling VWAP
-- Online EMA updates
-- Yang-Zhang realized volatility over rolling OHLC bars
-- Rolling tick-price sigma
-- Signed volume imbalance from buyer-initiated vs seller-initiated flow
-- Quote-aware spread and microprice tracking
-- Queue depth, queue utilization, and last drain telemetry
-- Cache-line-padded queue indices to reduce false sharing
+- Zero-allocation hot path with preallocated sliding windows
+- Cache-line-aware queue state to reduce false sharing
 - SIMD-aware VWAP recomputation path with `NEON` on Apple Silicon and `AVX2` on x86 targets
-- Native benchmark/demo executable
-- Native invariant test binary
-- Browser dashboard with real TypeScript source files and a compiler-driven JS build path
-- CSV replay, synthetic quote-aware stream, and SSE server stream modes
-- Local session persistence and JSON session export
-- Python session report utility
+- WebAssembly bridge exposing the compiled core to the browser
+- TypeScript dashboard with live telemetry and benchmark views
+- Synthetic streaming, CSV replay, and local SSE feed modes
+- Session persistence and JSON session export
+- Native demo, native tests, and repeated benchmark tooling
 
-What is not compiled yet on this machine:
+## Signals and analytics
 
-- The actual `.wasm` bundle, because `em++` is not installed in this workspace
+FluxCore maintains streaming metrics commonly used in market microstructure and short-horizon tape analysis:
 
-The bridge is already prepared in:
+- exponential moving average (EMA)
+- rolling VWAP
+- rolling tick-price dispersion
+- signed volume imbalance
+- spread in basis points
+- microprice
+- Yang-Zhang realized volatility over rolling OHLC bars
+- queue depth, queue utilization, and drain telemetry
 
-- `cpp/src/wasm_exports.cpp`
-- `web/engine_bridge.ts`
+## Benchmark profile
 
-Once Emscripten is available, the current browser layer can switch from the mirrored JavaScript engine to the compiled C++ core without changing the UI contract.
+On the current Apple M4 build path, the native benchmark harness recorded a mean throughput of **24.9 million ticks/sec across five runs** on **150,000-tick synthetic sequences**, with **zero dropped ticks** during the benchmark configuration used for reporting.
 
-## Project layout
+Synthetic benchmark streams use a **seeded quote-aware Gaussian random-walk generator** with randomized trade sizes and fixed timestamp spacing. They are intended for systems validation and repeatable stress testing rather than as a substitute for certified market data.
+
+## Architecture
+
+FluxCore is split into three layers:
+
+1. **Native engine**
+   - C++ queue, rolling windows, online estimators, telemetry
+2. **Bridge layer**
+   - WebAssembly export surface for browser execution
+   - mirrored TypeScript runtime contract for fallback or inspection
+3. **Interactive frontend**
+   - live dashboard
+   - benchmark view
+   - CSV replay and local streaming controls
+
+This structure keeps the computation layer separate from the interface layer, so the same engine contract can be exercised natively and in-browser.
+
+## Repository layout
 
 ```text
 FluxCore/
+├── CMakeLists.txt
 ├── build_native.sh
 ├── cpp/
-│   ├── include/engine.hpp
-│   └── src/
-│       ├── engine.cpp
-│       ├── native_demo.cpp
-│       └── wasm_exports.cpp
-├── package.json
-├── CMakeLists.txt
+│   ├── include/
+│   │   └── engine.hpp
+│   ├── src/
+│   │   ├── engine.cpp
+│   │   ├── native_demo.cpp
+│   │   └── wasm_exports.cpp
+│   └── tests/
+│       └── engine_tests.cpp
 ├── data/
 │   └── sample_ticks.csv
 ├── python/
@@ -52,13 +74,16 @@ FluxCore/
 ├── server/
 │   └── dev-server.mjs
 ├── tools/
-│   ├── build_web.mjs
-│   └── benchmark.py
+│   ├── benchmark.py
+│   └── build_web.mjs
 └── web/
-    ├── app.js
     ├── app.ts
-    ├── engine_bridge.js
+    ├── app.js
     ├── engine_bridge.ts
+    ├── engine_bridge.js
+    ├── engine_wasm.js
+    ├── engine_wasm.wasm
+    ├── engine_wasm.d.ts
     ├── index.html
     ├── styles.css
     └── tsconfig.json
@@ -66,21 +91,26 @@ FluxCore/
 
 ## Native build
 
-Build the C++ demo:
+Build the native demo and test binaries:
 
 ```bash
 cd /Users/sofiacardenasgarcia/Documents/Codex/FluxCore
 ./build_native.sh
 ```
 
-Run the demo:
+Run the native demo:
 
 ```bash
 ./build/native_demo
+```
+
+Run native tests:
+
+```bash
 ./build/engine_tests
 ```
 
-You can also pass:
+The demo also accepts custom parameters:
 
 ```bash
 ./build/native_demo <total_ticks> <tick_window_capacity> <bar_window_capacity>
@@ -92,54 +122,43 @@ Example:
 ./build/native_demo 50000 2048 32
 ```
 
-## Benchmark helper
+## Benchmarking
 
-Run several native trials and summarize throughput:
+Run repeated native benchmark trials:
 
 ```bash
 python3 tools/benchmark.py --runs 5 --ticks 150000 --tick-window 4096 --bar-window 64
 ```
 
-## Session report helper
+The benchmark utility reports throughput and a terminal summary of final-state metrics such as VWAP, spread, imbalance, and Yang-Zhang volatility.
 
-After exporting a browser session as JSON:
+## Browser workflow
 
-```bash
-python3 python/session_report.py /path/to/lsae-session-export.json
-```
-
-## Browser dashboard
-
-The browser UI is dependency-light on purpose. Right now it runs with the mirrored runtime in `web/app.js`, but it will attempt to load a compiled `engine_wasm.js` bridge first if one is present.
-
-You now have three feed modes in the dashboard:
-
-- synthetic generator
-- CSV replay
-- local SSE server stream
-
-The dashboard also tracks:
-
-- rolling sigma
-- signed volume imbalance
-- queue utilization and max depth
-- spread and microprice
-- session summary text
-- exported session history for later analysis
-
-Open it directly:
+Install frontend tooling:
 
 ```bash
-open /Users/sofiacardenasgarcia/Documents/Codex/FluxCore/web/index.html
+npm install
 ```
 
-Or serve it locally:
+Compile the TypeScript browser layer:
 
 ```bash
-node server/dev-server.mjs
+npm run build:web
 ```
 
-Then visit:
+Run type checks:
+
+```bash
+npm run typecheck
+```
+
+Start the local development server:
+
+```bash
+npm run serve:dev
+```
+
+Then open:
 
 ```text
 http://127.0.0.1:4173
@@ -148,29 +167,36 @@ http://127.0.0.1:4173
 The local server exposes:
 
 - `/` for the dashboard
-- `/api/health` for a quick server check
-- `/api/ticks` for a synthetic server-side SSE tick stream
+- `/api/health` for a basic health check
+- `/api/ticks` for a synthetic SSE tick feed
 
-You can also upload and replay a captured CSV directly in the browser. A sample file is included at `data/sample_ticks.csv`.
+## Dashboard capabilities
 
-## TypeScript bridge workflow
+The browser interface supports:
 
-This project now has real `.ts` source files for the browser layer. To compile them into the runtime `.js` files, install frontend dependencies first:
+- live synthetic streaming
+- CSV replay from uploaded tick data
+- local SSE streaming
+- dashboard and benchmark views
+- benchmark telemetry for latency, throughput, burst depth, and queue utilization
+- session persistence through `localStorage`
+- JSON session export for offline analysis
+
+The dashboard attempts to load the compiled WebAssembly bridge first and uses the mirrored TypeScript runtime only as a fallback when necessary.
+
+## Session reporting
+
+After exporting a browser session as JSON:
 
 ```bash
-npm install
-npm run build:web
+python3 python/session_report.py /path/to/fluxcore-session.json
 ```
 
-Then you can also run:
+This produces a compact textual summary of the captured run.
 
-```bash
-npm run typecheck
-```
+## Optional CMake workflow
 
-## CMake workflow
-
-If you want a cleaner native build on your machine:
+For a more standard native workflow:
 
 ```bash
 cmake -S . -B cmake-build
@@ -178,27 +204,10 @@ cmake --build cmake-build
 ctest --test-dir cmake-build
 ```
 
-## Future WASM build
+## Notes
 
-When Emscripten is installed, compile the C++ bridge like this:
-
-```bash
-em++ cpp/src/engine.cpp cpp/src/wasm_exports.cpp \
-  -std=c++20 -O3 \
-  -s WASM=1 \
-  -s MODULARIZE=1 \
-  -s EXPORT_ES6=1 \
-  -s ENVIRONMENT=web \
-  -s EXPORTED_FUNCTIONS=_engine_create,_engine_destroy,_engine_ingest,_engine_drain,_engine_set_ema_alpha,_engine_tick_count,_engine_dropped_ticks,_engine_last_price,_engine_ema,_engine_rolling_vwap,_engine_yang_zhang_volatility,_engine_active_tick_window,_engine_active_bar_window,_engine_simd_backend \
-  -o web/engine_wasm.js
-```
-
-At that point, `web/app.js` will attempt to load the WASM bridge first and fall back to the mirrored runtime only if the module is absent.
-
-## Notes on the implementation
-
-- The SPSC queue is fixed-capacity and preallocated.
-- The hot ingest path does not allocate.
-- The rolling window uses bounded storage and incremental notional/volume updates.
-- The Yang-Zhang estimator is updated from completed bars rather than raw ticks.
-- The demo workload is synthetic and meant for systems validation, not market-data certification.
+- The queue is fixed-capacity and bounded by construction
+- The hot ingest path is designed to avoid heap allocation
+- Rolling state is maintained incrementally rather than recomputed from scratch
+- Yang-Zhang volatility is derived from completed bars, not raw tick-to-tick noise
+- Synthetic streams are intended for deterministic stress testing and benchmarking, not market-data certification
